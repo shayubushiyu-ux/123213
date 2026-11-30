@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HTML5 外接鏡頭測試與相機預覽</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Google Fonts (Inter & Noto Sans TC) -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans TC', sans-serif;
+        }
+        /* 鏡像翻轉樣式 */
+        .mirror-mode {
+            transform: scaleX(-1);
+        }
+        /* 拍照閃光動畫 */
+        @keyframes flashAnim {
+            0% { opacity: 0.85; }
+            100% { opacity: 0; }
+        }
+        .flash-effect {
+            animation: flashAnim 0.4s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col justify-between selection:bg-indigo-500 selection:text-white">
+
+    <!-- 頂部導覽列 -->
+    <header class="bg-slate-800/80 backdrop-blur-md border-b border-slate-700 sticky top-0 z-30">
+        <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center shadow-lg shadow-indigo-500/30">
+                    <!-- 相機 SVG 圖示 -->
+                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold tracking-tight text-white">外設鏡頭與相機測試台</h1>
+                    <p class="text-xs text-slate-400">WebRTC MediaDevices 即時預覽工具</p>
+                </div>
+            </div>
+
+            <!-- 狀態指示燈 -->
+            <div id="statusBadge" class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-700/60 border border-slate-600 text-xs font-medium text-slate-300">
+                <span id="statusDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                <span id="statusText">正在初始化鏡頭...</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主要內容區 -->
+    <main class="max-w-6xl w-full mx-auto px-4 py-6 flex-grow flex flex-col gap-6">
+
+        <!-- 友善提示 / 錯誤訊息橫幅 (預設隱藏) -->
+        <div id="alertBox" class="hidden rounded-2xl p-4 border transition-all duration-300 flex items-start gap-3.5 shadow-lg">
+            <div id="alertIcon" class="mt-0.5 shrink-0"></div>
+            <div class="flex-grow">
+                <h3 id="alertTitle" class="font-semibold text-sm"></h3>
+                <p id="alertMessage" class="text-xs mt-1 leading-relaxed opacity-90"></p>
+                <div id="alertActions" class="mt-3 flex flex-wrap gap-2"></div>
+            </div>
+            <button onclick="hideAlert()" class="text-slate-400 hover:text-white p-1 rounded-lg transition-colors" title="關閉提示">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+        </div>
+
+        <!-- 控制工具列：鏡頭選擇與鏡像設定 -->
+        <section class="bg-slate-800/60 border border-slate-700/80 rounded-2xl p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 shadow-sm">
+            <!-- 鏡頭選擇下拉選單 -->
+            <div class="flex flex-col sm:flex-row sm:items-center gap-2 flex-grow">
+                <label for="cameraSelect" class="text-sm font-medium text-slate-300 flex items-center gap-1.5 shrink-0">
+                    <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                    選擇視訊裝置：
+                </label>
+                <div class="relative flex-grow max-w-md">
+                    <select id="cameraSelect" class="w-full appearance-none bg-slate-900 border border-slate-600 hover:border-indigo-500 text-slate-100 text-sm rounded-xl px-3.5 py-2.5 pr-9 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors cursor-pointer disabled:opacity-50">
+                        <option value="">正在搜尋可用的鏡頭裝置...</option>
+                    </select>
+                    <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-3 text-slate-400">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                    </div>
+                </div>
+                <button id="refreshDevicesBtn" class="px-3 py-2.5 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-xl text-sm font-medium transition-colors flex items-center justify-center gap-1.5 shrink-0" title="重新掃描外接鏡頭">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                    <span class="sm:hidden md:inline">重新掃描</span>
+                </button>
+            </div>
+
+            <!-- 鏡像翻轉切換按鈕 -->
+            <div class="flex items-center justify-end gap-2">
+                <button id="mirrorBtn" class="w-full sm:w-auto px-4 py-2.5 rounded-xl text-sm font-medium border transition-all flex items-center justify-center gap-2 bg-indigo-600/20 border-indigo-500/50 text-indigo-300 hover:bg-indigo-600/30">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg>
+                    <span>鏡像翻轉：<strong id="mirrorStateText">開啟</strong></span>
+                </button>
+            </div>
+        </section>
+
+        <!-- 雙欄視訊與照片預覽區 -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            
+            <!-- 左側：即時鏡頭預覽區 -->
+            <div class="bg-slate-800/70 border border-slate-700 rounded-2xl overflow-hidden shadow-xl flex flex-col">
+                <div class="px-4 py-3 bg-slate-800 border-b border-slate-700/80 flex items-center justify-between">
+                    <span class="text-sm font-semibold text-slate-200 flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
+                        即時鏡頭畫面 (Live)
+                    </span>
+                    <span id="resolutionTag" class="text-xs font-mono text-slate-400 bg-slate-900 px-2 py-0.5 rounded-md border border-slate-700">
+                        -- x --
+                    </span>
+                </div>
+
+                <!-- 視訊容器 -->
+                <div class="relative bg-slate-950 aspect-video w-full flex items-center justify-center overflow-hidden">
+                    <video id="videoPreview" autoplay playsinline muted class="w-full h-full object-contain mirror-mode transition-transform duration-300"></video>
+                    
+                    <!-- 拍照白色閃光遮罩 -->
+                    <div id="flashOverlay" class="absolute inset-0 bg-white opacity-0 pointer-events-none"></div>
+
+                    <!-- 尚未取得畫面時的佔位圖示 -->
+                    <div id="videoPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center text-slate-500 p-6 text-center bg-slate-900/90">
+                        <svg class="w-12 h-12 mb-3 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                        <p class="text-sm font-medium text-slate-300">等待鏡頭畫面輸入</p>
+                        <p class="text-xs text-slate-500 mt-1">請確認外接鏡頭已連接，或在瀏覽器上方點擊「允許」</p>
+                        <div class="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                            <button id="retryCameraBtn" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium rounded-xl transition-colors shadow-md cursor-pointer">
+                                啟動 / 重試實體鏡頭
+                            </button>
+                            <button id="startVirtualCamBtn" class="px-4 py-2 bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-medium rounded-xl transition-colors border border-slate-600 cursor-pointer">
+                                使用模擬測試畫面
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 拍照操作列 -->
+                <div class="p-4 bg-slate-800/90 border-t border-slate-700/80 flex items-center justify-center">
+                    <button id="captureBtn" disabled class="w-full sm:w-auto px-8 py-3 bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-700 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-semibold rounded-xl shadow-lg shadow-indigo-600/20 transition-all active:scale-95 flex items-center justify-center gap-2.5 text-base cursor-pointer">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path><circle cx="12" cy="13" r="3" stroke-width="2"></circle></svg>
+                        <span>拍攝照片</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 右側：擷取結果與下載區 -->
+            <div class="bg-slate-800/70 border border-slate-700 rounded-2xl overflow-hidden shadow-xl flex flex-col">
+                <div class="px-4 py-3 bg-slate-800 border-b border-slate-700/80 flex items-center justify-between">
+                    <span class="text-sm font-semibold text-slate-200 flex items-center gap-2">
+                        <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                        拍攝結果預覽
+                    </span>
+                    <span id="captureTimeTag" class="text-xs text-slate-400">尚未拍攝</span>
+                </div>
+
+                <!-- 畫布與圖片顯示容器 -->
+                <div class="relative bg-slate-950 aspect-video w-full flex items-center justify-center overflow-hidden">
+                    <!-- 隱藏的 Canvas 用於繪製高解析度影像 -->
+                    <canvas id="captureCanvas" class="hidden"></canvas>
+                    <!-- 顯示擷取後的圖片 -->
+                    <img id="capturedImage" alt="拍攝結果" class="hidden w-full h-full object-contain" />
+                    
+                    <!-- 尚未拍照時的佔位提示 -->
+                    <div id="photoPlaceholder" class="flex flex-col items-center justify-center text-slate-500 p-6 text-center">
+                        <svg class="w-12 h-12 mb-3 text-slate-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                        <p class="text-sm font-medium text-slate-400">尚未擷取任何畫面</p>
+                        <p class="text-xs text-slate-600 mt-1">點擊左側「拍攝照片」按鈕即可在此檢視與下載</p>
+                    </div>
+                </div>
+
+                <!-- 下載操作列 -->
+                <div class="p-4 bg-slate-800/90 border-t border-slate-700/80 flex items-center justify-center gap-3">
+                    <a id="downloadBtn" href="#" download="camera-capture.png" class="pointer-events-none opacity-40 w-full sm:w-auto px-8 py-3 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-xl shadow-lg shadow-emerald-600/20 transition-all active:scale-95 flex items-center justify-center gap-2.5 text-base">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                        <span>下載照片 (PNG)</span>
+                    </a>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- 頁尾說明 -->
+    <footer class="border-t border-slate-800 py-4 px-4 text-center text-xs text-slate-500">
+        <p>提示：若在嵌入式預覽視窗（iframe）中無法開啟鏡頭，請確認瀏覽器網址列右側是否封鎖了相機權限，或點擊重試按鈕。</p>
+    </footer>
+
+    <script>
+        // DOM 元素參照
+        const videoPreview = document.getElementById('videoPreview');
+        const videoPlaceholder = document.getElementById('videoPlaceholder');
+        const cameraSelect = document.getElementById('cameraSelect');
+        const refreshDevicesBtn = document.getElementById('refreshDevicesBtn');
+        const mirrorBtn = document.getElementById('mirrorBtn');
+        const mirrorStateText = document.getElementById('mirrorStateText');
+        const captureBtn = document.getElementById('captureBtn');
+        const retryCameraBtn = document.getElementById('retryCameraBtn');
+        const captureCanvas = document.getElementById('captureCanvas');
+        const capturedImage = document.getElementById('capturedImage');
+        const photoPlaceholder = document.getElementById('photoPlaceholder');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const resolutionTag = document.getElementById('resolutionTag');
+        const captureTimeTag = document.getElementById('captureTimeTag');
+        const flashOverlay = document.getElementById('flashOverlay');
+
+        // 狀態指示器元素
+        const statusDot = document.getElementById('statusDot');
+        const statusText = document.getElementById('statusText');
+
+        // 提示橫幅元素
+        const alertBox = document.getElementById('alertBox');
+        const alertIcon = document.getElementById('alertIcon');
+        const alertTitle = document.getElementById('alertTitle');
+        const alertMessage = document.getElementById('alertMessage');
+        const alertActions = document.getElementById('alertActions');
+
+        // 應用程式狀態變數
+        let currentStream = null;
+        let isMirrored = true; // 預設開啟鏡像（符合一般前鏡頭/視訊習慣）
+        let virtualCamAnimId = null; // 模擬鏡頭動畫計時器
+
+        /**
+         * 更新右上角連線狀態徽章
+         */
+        function updateStatus(state, text) {
+            statusText.textContent = text;
+            statusDot.className = 'w-2 h-2 rounded-full';
+
+            if (state === 'loading') {
+                statusDot.classList.add('bg-amber-400', 'animate-pulse');
+            } else if (state === 'success') {
+                statusDot.classList.add('bg-emerald-400');
+            } else if (state === 'error') {
+                statusDot.classList.add('bg-rose-500');
+            } else {
+                statusDot.classList.add('bg-slate-400');
+            }
+        }
+
+        /**
+         * 顯示友善的訊息提示框 (取代 alert)
+         */
+        function showAlert(type, title, message, actions = []) {
+            alertBox.className = 'rounded-2xl p-4 border transition-all duration-300 flex items-start gap-3.5 shadow-lg';
+            alertActions.innerHTML = '';
+
+            if (type === 'error') {
+                alertBox.classList.add('bg-rose-950/60', 'border-rose-500/50', 'text-rose-200');
+                alertIcon.innerHTML = '<svg class="w-5 h-5 text-rose-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>';
+            } else if (type === 'warning') {
+                alertBox.classList.add('bg-amber-950/60', 'border-amber-500/50', 'text-amber-200');
+                alertIcon.innerHTML = '<svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>';
+            } else {
+                alertBox.classList.add('bg-indigo-950/60', 'border-indigo-500/50', 'text-indigo-200');
+                alertIcon.innerHTML = '<svg class="w-5 h-5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>';
+            }
+
+            alertTitle.textContent = title;
+            alertMessage.textContent = message;
+
+            actions.forEach(action => {
+                const btn = document.createElement('button');
+                btn.textContent = action.label;
+                btn.className = 'px-3 py-1.5 rounded-lg text-xs font-medium bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer';
+                btn.onclick = action.onClick;
+                alertActions.appendChild(btn);
+            });
+
+            alertBox.classList.remove('hidden');
+        }
+
+        function hideAlert() {
+            alertBox.classList.add('hidden');
+        }
+
+        /**
+         * 停止所有正在運行的視訊串流或模擬畫面
+         */
+        function stopCurrentStream() {
+            if (virtualCamAnimId) {
+                cancelAnimationFrame(virtualCamAnimId);
+                virtualCamAnimId = null;
+            }
+            if (currentStream) {
+                currentStream.getTracks().forEach(track => track.stop());
+                currentStream = null;
+            }
+            videoPreview.srcObject = null;
+        }
+
+        /**
+         * 列舉所有視訊輸入裝置並填入下拉選單
+         */
+        async function getVideoDevices() {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+                cameraSelect.innerHTML = '<option value="">瀏覽器不支援列舉裝置</option>';
+                cameraSelect.disabled = true;
+                return;
+            }
+
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const videoDevices = devices.filter(device => device.kind === 'videoinput');
+                const previousSelected = cameraSelect.value;
+
+                cameraSelect.innerHTML = '';
+
+                if (videoDevices.length === 0) {
+                    cameraSelect.innerHTML = '<option value="">未偵測到實體視訊鏡頭</option>';
+                    cameraSelect.disabled = true;
+                    return;
+                }
+
+                cameraSelect.disabled = false;
+                videoDevices.forEach((device, index) => {
+                    const option = document.createElement('option');
+                    option.value = device.deviceId;
+                    option.textContent = device.label || `視訊鏡頭 ${index + 1} (外接/內建裝置)`;
+                    cameraSelect.appendChild(option);
+                });
+
+                // 優先還原先前選擇的鏡頭，或自動選取目前串流正在使用的鏡頭
+                if (previousSelected && videoDevices.some(d => d.deviceId === previousSelected)) {
+                    cameraSelect.value = previousSelected;
+                } else if (currentStream) {
+                    const activeTrack = currentStream.getVideoTracks()[0];
+                    const activeSettings = activeTrack && activeTrack.getSettings ? activeTrack.getSettings() : {};
+                    if (activeSettings.deviceId && videoDevices.some(d => d.deviceId === activeSettings.deviceId)) {
+                        cameraSelect.value = activeSettings.deviceId;
+                    }
+                }
+            } catch (err) {
+                console.error('列舉視訊裝置失敗:', err);
+                cameraSelect.innerHTML = '<option value="">無法讀取裝置清單</option>';
+            }
+        }
+
+        /**
+         * 啟動指定 deviceId 的相機串流 (具備多重約束自動降級機制)
+         */
+        async function startCamera(deviceId = '') {
+            stopCurrentStream();
+            hideAlert();
+            updateStatus('loading', '正在連線至視訊鏡頭...');
+            captureBtn.disabled = true;
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                updateStatus('error', '不支援相機 API');
+                showAlert(
+                    'error',
+                    '瀏覽器不支援或環境受限',
+                    '目前瀏覽器環境無法存取 mediaDevices API。請確認網址為 HTTPS 或 localhost，或使用下方的「模擬測試畫面」體驗功能。',
+                    [{ label: '啟動模擬測試畫面', onClick: () => startVirtualCamera() }]
+                );
+                return;
+            }
+
+            // 建立約束條件候選清單（先嘗試高畫質，失敗自動降級為基礎相容模式）
+            const constraintCandidates = [];
+            if (deviceId) {
+                constraintCandidates.push({ video: { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+                constraintCandidates.push({ video: { deviceId: { exact: deviceId } }, audio: false });
+            }
+            constraintCandidates.push({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+            constraintCandidates.push({ video: true, audio: false });
+
+            let stream = null;
+            let lastError = null;
+
+            for (const constraints of constraintCandidates) {
+                try {
+                    stream = await navigator.mediaDevices.getUserMedia(constraints);
+                    if (stream) break;
+                } catch (err) {
+                    lastError = err;
+                    // 若使用者明確拒絕權限，直接中斷嘗試
+                    if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+                        break;
+                    }
+                }
+            }
+
+            if (stream) {
+                currentStream = stream;
+                videoPreview.srcObject = stream;
+                videoPlaceholder.classList.add('hidden');
+                captureBtn.disabled = false;
+
+                videoPreview.onloadedmetadata = () => {
+                    resolutionTag.textContent = `${videoPreview.videoWidth} x ${videoPreview.videoHeight}`;
+                };
+
+                const trackLabel = stream.getVideoTracks()[0]?.label || '視訊鏡頭';
+                updateStatus('success', `已連線：${trackLabel}`);
+                await getVideoDevices();
+            } else {
+                console.error('無法啟動任何視訊鏡頭:', lastError);
+                videoPlaceholder.classList.remove('hidden');
+                resolutionTag.textContent = '-- x --';
+                updateStatus('error', '未偵測到鏡頭或權限受限');
+
+                let errorTitle = '無法開啟實體鏡頭';
+                let errorMsg = '系統找不到可用的視訊鏡頭，或目前環境未連接外接攝影機。您可以連接鏡頭後點擊重試，或直接啟動「模擬測試畫面」進行功能測試。';
+
+                if (lastError) {
+                    if (lastError.name === 'NotAllowedError' || lastError.name === 'PermissionDeniedError') {
+                        errorTitle = '相機存取權限被拒絕';
+                        errorMsg = '請點擊瀏覽器網址列左側的權限圖示，允許此網頁存取相機後再點選重試。';
+                    } else if (lastError.name === 'NotReadableError' || lastError.name === 'TrackStartError') {
+                        errorTitle = '鏡頭正被其他應用程式佔用';
+                        errorMsg = '請關閉其他正在使用攝影機的軟體（如 Zoom、Teams、OBS 或其他分頁），然後點擊重試。';
+                    }
+                }
+
+                showAlert('warning', errorTitle, errorMsg, [
+                    { label: '重新偵測實體鏡頭', onClick: () => startCamera() },
+                    { label: '啟動模擬測試畫面', onClick: () => startVirtualCamera() }
+                ]);
+            }
+        }
+
+        /**
+         * 啟動虛擬模擬鏡頭（無實體鏡頭時的測試備案）
+         */
+        function startVirtualCamera() {
+            stopCurrentStream();
+            hideAlert();
+
+            const virtualCanvas = document.createElement('canvas');
+            virtualCanvas.width = 1280;
+            virtualCanvas.height = 720;
+            const ctx = virtualCanvas.getContext('2d');
+
+            let frameCount = 0;
+
+            function drawVirtualFrame() {
+                frameCount++;
+                // 深色科技感背景
+                const grad = ctx.createLinearGradient(0, 0, 1280, 720);
+                grad.addColorStop(0, '#0f172a');
+                grad.addColorStop(1, '#1e1b4b');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, 1280, 720);
+
+                // 網格線
+                ctx.strokeStyle = 'rgba(99, 102, 241, 0.15)';
+                ctx.lineWidth = 2;
+                for (let x = 0; x < 1280; x += 80) {
+                    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 720); ctx.stroke();
+                }
+                for (let y = 0; y < 720; y += 80) {
+                    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(1280, y); ctx.stroke();
+                }
+
+                // 動態掃描圓環
+                const centerX = 640 + Math.cos(frameCount * 0.03) * 160;
+                const centerY = 360 + Math.sin(frameCount * 0.04) * 90;
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, 70, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(99, 102, 241, 0.25)';
+                ctx.fill();
+                ctx.lineWidth = 4;
+                ctx.strokeStyle = '#818cf8';
+                ctx.stroke();
+
+                // 方向指示文字（方便測試鏡像翻轉效果）
+                ctx.fillStyle = '#34d399';
+                ctx.font = 'bold 36px sans-serif';
+                ctx.textAlign = 'left';
+                ctx.fillText('◀ 左側 (LEFT)', 60, 80);
+
+                ctx.fillStyle = '#f43f5e';
+                ctx.textAlign = 'right';
+                ctx.fillText('右側 (RIGHT) ▶', 1220, 80);
+
+                // 中央狀態資訊與即時時鐘
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 42px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('模擬視訊鏡頭訊號 (VIRTUAL CAM)', 640, 350);
+
+                ctx.fillStyle = '#94a3b8';
+                ctx.font = '28px monospace';
+                ctx.fillText(new Date().toLocaleTimeString('zh-TW', { hour12: false }) + ` | FRAME #${frameCount}`, 640, 410);
+
+                virtualCamAnimId = requestAnimationFrame(drawVirtualFrame);
+            }
+
+            drawVirtualFrame();
+
+            // 透過 captureStream 將畫布轉換為標準 MediaStream
+            const stream = virtualCanvas.captureStream(30);
+            currentStream = stream;
+            videoPreview.srcObject = stream;
+            videoPlaceholder.classList.add('hidden');
+            captureBtn.disabled = false;
+            resolutionTag.textContent = '1280 x 720 (模擬)';
+            updateStatus('success', '已啟動：模擬測試鏡頭');
+        }
+
+        /**
+         * 切換鏡像翻轉狀態
+         */
+        function toggleMirror() {
+            isMirrored = !isMirrored;
+            if (isMirrored) {
+                videoPreview.classList.add('mirror-mode');
+                mirrorStateText.textContent = '開啟';
+                mirrorBtn.classList.remove('bg-slate-700/50', 'border-slate-600', 'text-slate-300');
+                mirrorBtn.classList.add('bg-indigo-600/20', 'border-indigo-500/50', 'text-indigo-300');
+            } else {
+                videoPreview.classList.remove('mirror-mode');
+                mirrorStateText.textContent = '關閉';
+                mirrorBtn.classList.remove('bg-indigo-600/20', 'border-indigo-500/50', 'text-indigo-300');
+                mirrorBtn.classList.add('bg-slate-700/50', 'border-slate-600', 'text-slate-300');
+            }
+        }
+
+        mirrorBtn.addEventListener('click', toggleMirror);
+
+        /**
+         * 切換下拉選單中的鏡頭裝置
+         */
+        cameraSelect.addEventListener('change', (e) => {
+            if (e.target.value) {
+                startCamera(e.target.value);
+            }
+        });
+
+        /**
+         * 重新掃描外接裝置按鈕
+         */
+        refreshDevicesBtn.addEventListener('click', async () => {
+            await getVideoDevices();
+            if (cameraSelect.value) {
+                startCamera(cameraSelect.value);
+            } else {
+                startCamera();
+            }
+        });
+
+        /**
+         * 重試啟動按鈕與模擬鏡頭按鈕
+         */
+        retryCameraBtn.addEventListener('click', () => {
+            startCamera(cameraSelect.value);
+        });
+
+        document.getElementById('startVirtualCamBtn').addEventListener('click', () => {
+            startVirtualCamera();
+        });
+
+        /**
+         * 拍照並繪製到 Canvas 與預覽圖
+         */
+        captureBtn.addEventListener('click', () => {
+            if (!videoPreview.srcObject || videoPreview.videoWidth === 0) return;
+
+            // 觸發快門閃光動畫
+            flashOverlay.classList.remove('flash-effect');
+            void flashOverlay.offsetWidth; // 強制重繪以重新觸發動畫
+            flashOverlay.classList.add('flash-effect');
+
+            const width = videoPreview.videoWidth;
+            const height = videoPreview.videoHeight;
+            captureCanvas.width = width;
+            captureCanvas.height = height;
+
+            const ctx = captureCanvas.getContext('2d');
+            ctx.save();
+
+            // 若目前開啟鏡像模式，匯出的照片也同步進行水平翻轉，確保所見即所得
+            if (isMirrored) {
+                ctx.translate(width, 0);
+                ctx.scale(-1, 1);
+            }
+
+            ctx.drawImage(videoPreview, 0, 0, width, height);
+            ctx.restore();
+
+            // 轉換為 PNG 圖片並顯示於右側預覽區
+            const dataUrl = captureCanvas.toDataURL('image/png');
+            capturedImage.src = dataUrl;
+            capturedImage.classList.remove('hidden');
+            photoPlaceholder.classList.add('hidden');
+
+            // 啟用下載按鈕並設定時間戳記檔名
+            const now = new Date();
+            const timestamp = now.toTimeString().split(' ')[0].replace(/:/g, '-');
+            downloadBtn.href = dataUrl;
+            downloadBtn.download = `camera-capture-${timestamp}.png`;
+            downloadBtn.classList.remove('pointer-events-none', 'opacity-40');
+
+            captureTimeTag.textContent = `拍攝於 ${now.toLocaleTimeString()}`;
+        });
+
+        // 監聽外接 USB 鏡頭熱插拔事件
+        if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+            navigator.mediaDevices.addEventListener('devicechange', () => {
+                getVideoDevices();
+            });
+        }
+
+        // 頁面載入完成後自動嘗試初始化鏡頭
+        window.addEventListener('load', () => {
+            startCamera();
+        });
+    </script>
+</body>
+</html>
